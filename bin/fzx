@@ -1,0 +1,165 @@
+#!/bin/sh
+
+# The "/path/to/fzf" binary. Change is required if fzf is not in the PATH.
+readonly FZF_BIN="fzf"
+# The drop-ins directory path.
+readonly DROP_INS="$HOME/.fzx/.drop-ins"
+# The list of terminal classes for auto-detectin.
+readonly TERMINALS="$HOME/.fzx/bin/terminals.txt"
+# The character for enforcing terminal paste in --input mode.
+readonly CHAR="~"
+
+find_file() { find "$DROP_INS"/* | sed 's/\.sh$//' | "$FZF_BIN" -i -f "$1" | head -n1; }
+
+catch_clipboard() { xclip -sel c -o 2>/dev/null; }
+setup_clipboard() { xclip -sel c -r; }
+paste_clipboard() { xdotool key ctrl+v; }
+
+catch_primary() { xclip -sel p -o 2>/dev/null; }
+setup_primary() { xclip -sel p -r; }
+paste_primary() { xdotool key shift+Insert; }
+
+setup_terminal() { setup_clipboard; }
+paste_terminal() { xdotool key ctrl+shift+v; }
+
+select_word() {
+	## Method 1: Most reliable, including in FireFox console.
+	select_and_cut
+
+	## Method 2: Has some quirks, specially in FireFox console.
+	# select_and_replace
+}
+#
+select_and_cut() {
+	xdotool key ctrl+shift+Left sleep 0.1 key ctrl+x
+	catch_clipboard | xargs # trimed by xargs
+}
+#
+select_and_replace() {
+	xdotool key ctrl+shift+Left sleep 0.1 key BackSpace
+	catch_primary | xargs # trimed by xargs
+}
+
+input() {
+	# Option 1: Widely available and default
+	zenity_input
+
+	# Option 2: Available on i3 Window Manager
+	# i3_input
+}
+#
+zenity_input() {
+	zenity --entry \
+		--title="fzx - fzf text expander" \
+		--text="Enter query:" \
+		--width 400 \
+		--entry-text="fzx"
+}
+#
+i3_input() {
+	# Font (-f) string is produced by: xfontsel -print -sample 'Sample Text'
+	readonly XFONT='-*-courier 10 pitch-bold-*-*-*-25-120-*-*-*-*-*-*'
+	i3-input \
+		-F 'nop %s' \
+		-P 'fzx: ' \
+		-l 0 \
+		-f "$XFONT" | grep 'output =' | sed 's/output = //'
+}
+
+is_terminal() {
+	if [ -n "$terminal" ]; then
+		# Return from cached flag
+		test "$terminal" -eq 1
+		return
+	fi
+
+	# Automatically determine if the current window is terminal
+	# TODO: With xdotool v4.20* this could be rewritten as:
+	#    xdotool getactivewindow getwindowclassname | grep ...
+	if xprop -id "$(xdotool getactivewindow)" WM_CLASS 2>/dev/null \
+		| grep -qiF -f "$TERMINALS"
+	then
+		terminal=1
+	else
+		terminal=0
+	fi
+
+	test "$terminal" -eq 1
+}
+
+cleanup() {
+	if [ -n "$old_clipboard" ]; then
+		printf '%s' "$old_clipboard" | setup_clipboard
+	fi
+
+	if [ -n "$old_primary" ]; then
+		printf '%s' "$old_primary" | setup_primary
+	fi
+}
+
+main() {
+	old_clipboard="$(catch_clipboard)"
+	old_primary="$(catch_primary)"
+
+	if [ "$1" = '--input' ]; then
+		query="$(input)"
+
+		if [ "$2" = '--tty' ]; then
+			terminal=1
+		else
+		# User can force a terminal paste by prepending the query with a special
+		# character, such as "~".
+			case "$query" in
+			"${CHAR}"* )
+				query="${query#"${CHAR}"}"
+				terminal=1
+				;;
+			esac
+		fi
+	elif is_terminal; then
+		query="$(input)"
+	else
+		query="$(select_word)"
+	fi
+	if [ -z "$query" ]; then
+		echo "empty query" >&2
+		return 1
+	fi
+
+	file="$(find_file "$query")"
+	fileSh="${file}.sh"
+	if [ -f "$fileSh" ]; then
+		file="$fileSh"
+	elif [ ! -f "$file" ]; then
+		echo "query did not match any file: \"$(echo "$query" | xargs)\"" >&2
+		return 1
+	fi
+
+	# Source the matched file
+	# shellcheck source=/dev/null
+	. "$file"
+
+	# Get text & Paste
+	if type text >/dev/null 2>&1; then
+		if is_terminal; then
+			text | setup_terminal
+			paste_terminal
+		else
+			text | setup_primary
+			paste_primary
+		fi
+	else
+		echo "file has no text() function: $file" >&2
+		return 1
+	fi
+
+	# Step in
+	if type step_in >/dev/null 2>&1; then
+		step_in
+	fi
+
+	sleep 0.5
+	cleanup
+}
+
+main "$@"
