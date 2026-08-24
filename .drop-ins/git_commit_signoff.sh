@@ -1,7 +1,7 @@
 # Shell drop-in for fzx
 
 text() {
-	echo email@example.com
+	echo "Signed-off-by: John Doe"
 }
 
 step_in() {

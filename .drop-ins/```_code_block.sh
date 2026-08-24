@@ -1,10 +1,10 @@
 # Shell drop-in for fzx
 
 text() {
-	cat << 'EOF'
-```
+	cat << EOF
+\`\`\`${1}
 
-```
+\`\`\`
 EOF
 }
 

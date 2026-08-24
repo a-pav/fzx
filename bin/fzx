@@ -106,9 +106,7 @@ main() {
 
 		if [ "$2" = '--tty' ]; then
 			terminal=1
-		else
-		# User can force a terminal paste by prepending the query with a special
-		# character, such as "~".
+		else # User can force a terminal paste by prefixing the query with CHAR
 			case "$query" in
 			"${CHAR}"* )
 				query="${query#"${CHAR}"}"
@@ -126,7 +124,11 @@ main() {
 		return 1
 	fi
 
-	file="$(find_file "$query")"
+	IFS=_ read -r fzfQuery theArg <<- EOF
+		$query
+	EOF
+
+	file="$(find_file "$fzfQuery")"
 	fileSh="${file}.sh"
 	if [ -f "$fileSh" ]; then
 		file="$fileSh"
@@ -142,10 +144,10 @@ main() {
 	# Get text & Paste
 	if type text >/dev/null 2>&1; then
 		if is_terminal; then
-			text | setup_terminal
+			text "$theArg" | setup_terminal
 			paste_terminal
 		else
-			text | setup_primary
+			text "$theArg" | setup_primary
 			paste_primary
 		fi
 	else

@@ -4,7 +4,8 @@ text() {
 	cat << EOF
 <details>
 	<summary>Click</summary>
-	whatever
+
+CONTENT
 </details>
 EOF
 }
